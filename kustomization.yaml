@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pcar
+
+# Bootstrap secrets separately.
+resources:
+  - shared-deployment.yaml
+  - grafana/service.yaml
+  - influxdb/service.yaml
+  - cloudflared/deployment.yaml
+  - network-policies.yaml
+
+# Compose both containers into the one pod that mounts pcar-pvc.
+patches:
+  - path: grafana/deployment.patch.yaml
+  - path: influxdb/deployment.patch.yaml
+
+configMapGenerator:
+  - name: pcar-grafana
+    files:
+      - grafana/grafana.ini
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: pcar
+    includeTemplates: true

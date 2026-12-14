@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pcar-monitoring
+spec:
+  template:
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.4.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: grafana
+              containerPort: 3000
+          env:
+            - name: GF_FEATURE_TOGGLES_ENABLE
+              value: publicDashboards
+            # Only needed if the previous installation used a custom secret_key.
+            - name: GF_SECURITY_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pcar-monitoring
+                  key: grafana-secret-key
+                  optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+              subPath: paros-grafana-data
+            - name: grafana-config
+              mountPath: /etc/grafana/grafana.ini
+              subPath: grafana.ini
+              readOnly: true
+            - name: grafana-tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: grafana
+            timeoutSeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi

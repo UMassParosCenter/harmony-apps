@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pcar-monitoring
+spec:
+  template:
+    spec:
+      containers:
+        - name: influxdb
+          image: influxdb:2.5.1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: influxdb
+              containerPort: 8086
+          env:
+            - name: HOME
+              value: /tmp
+            - name: INFLUXD_STORAGE_CACHE_MAX_MEMORY_SIZE
+              value: "2000000000"
+            # Only empty storage needs these defaults. The image skips setup
+            # when it finds the migrated influxd.bolt.
+            - name: DOCKER_INFLUXDB_INIT_MODE
+              value: setup
+            - name: DOCKER_INFLUXDB_INIT_USERNAME
+              value: admin
+            - name: DOCKER_INFLUXDB_INIT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pcar-influxdb-bootstrap
+                  key: password
+                  optional: true
+            - name: DOCKER_INFLUXDB_INIT_ORG
+              value: pcar
+            - name: DOCKER_INFLUXDB_INIT_BUCKET
+              value: pcar
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/influxdb2
+              subPath: paros-influxdb-data
+            - name: data
+              mountPath: /etc/influxdb2
+              subPath: paros-influxdb-config
+            - name: influxdb-tmp
+              mountPath: /tmp
+          readinessProbe:
+            # A healthy but uninitialized server would expose the setup wizard.
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  curl -fsS --max-time 3 http://127.0.0.1:8086/api/v2/setup |
+                    grep -Eq '"allowed"[[:space:]]*:[[:space:]]*false'
+            timeoutSeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 4Gi
