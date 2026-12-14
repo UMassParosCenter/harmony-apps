@@ -69,7 +69,7 @@ if [ "${1:-deploy}" = secrets ]; then
     exit 0
 fi
 
-pcar get pvc pcar-pvc -o name
+# The pod can mount the existing claim even when the deployer cannot read PVCs.
 pcar apply --dry-run=server -k .
 pcar apply -k .
 pcar rollout status deployment/pcar-monitoring --timeout=10m
