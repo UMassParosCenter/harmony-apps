@@ -1,10 +1,59 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: pcar-monitoring
+  name: pcar-influxdb
 spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pcar-influxdb
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pcar-influxdb
     spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        # For Unity/harmony-home storage, use your Unity UID for all three IDs.
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-storage
+          image: busybox:1.37.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              umask 077
+              for dir in /data/paros-influxdb-data /data/paros-influxdb-config; do
+                mkdir -p "$dir"
+                if ! test -w "$dir" || ! test -x "$dir"; then
+                  echo "$dir must be writable and searchable by UID $(id -u)" >&2
+                  exit 1
+                fi
+              done
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 10m
+              memory: 8Mi
+            limits:
+              memory: 32Mi
       containers:
         - name: influxdb
           image: influxdb:2.5.1
@@ -63,3 +112,10 @@ spec:
               memory: 512Mi
             limits:
               memory: 4Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pcar-pvc
+        - name: influxdb-tmp
+          emptyDir:
+            sizeLimit: 128Mi

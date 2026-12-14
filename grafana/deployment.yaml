@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pcar-grafana
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pcar-grafana
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pcar-grafana
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        # For Unity/harmony-home storage, use your Unity UID for all three IDs.
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-storage
+          image: busybox:1.37.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              umask 077
+              dir=/data/paros-grafana-data
+              mkdir -p "$dir"
+              if ! test -w "$dir" || ! test -x "$dir"; then
+                echo "$dir must be writable and searchable by UID $(id -u)" >&2
+                exit 1
+              fi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 10m
+              memory: 8Mi
+            limits:
+              memory: 32Mi
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.4.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: grafana
+              containerPort: 3000
+          env:
+            - name: GF_FEATURE_TOGGLES_ENABLE
+              value: publicDashboards
+            # Only needed if the previous installation used a custom secret_key.
+            - name: GF_SECURITY_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pcar-monitoring
+                  key: grafana-secret-key
+                  optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+              subPath: paros-grafana-data
+            - name: grafana-config
+              mountPath: /etc/grafana/grafana.ini
+              subPath: grafana.ini
+              readOnly: true
+            - name: grafana-tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: grafana
+            timeoutSeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pcar-pvc
+        - name: grafana-config
+          configMap:
+            name: pcar-grafana
+        - name: grafana-tmp
+          emptyDir:
+            sizeLimit: 256Mi
