@@ -57,6 +57,15 @@ spec:
       containers:
         - name: influxdb
           image: influxdb:2.5.1
+          # Shard indexes can exhaust a low soft limit. Use the runtime's
+          # existing hard limit without adding capabilities or changing it.
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              before=$(ulimit -Sn)
+              ulimit -Sn hard
+              printf 'InfluxDB open files: soft=%s -> %s hard=%s\n' "$before" "$(ulimit -Sn)" "$(ulimit -Hn)"
+              exec /entrypoint.sh influxd
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
