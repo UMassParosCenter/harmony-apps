@@ -21,9 +21,9 @@ spec:
       securityContext:
         runAsNonRoot: true
         # For Unity/harmony-home storage, set these three IDs to your Unity UID.
-        runAsUser: 1002
-        runAsGroup: 1002
-        fsGroup: 1002
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
