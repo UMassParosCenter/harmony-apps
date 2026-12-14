@@ -8,7 +8,6 @@ resources:
   - grafana/service.yaml
   - influxdb/service.yaml
   - cloudflared/deployment.yaml
-  - network-policies.yaml
 
 # Compose both containers into the one pod that mounts pcar-pvc.
 patches:
