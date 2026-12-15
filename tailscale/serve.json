@@ -1,0 +1,6 @@
+{
+  "TCP": {
+    "3000": { "TCPForward": "pcar-grafana:3000" },
+    "8086": { "TCPForward": "pcar-influxdb:8086" }
+  }
+}

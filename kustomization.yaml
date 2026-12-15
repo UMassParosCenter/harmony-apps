@@ -2,27 +2,23 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pcar
 
-# Grafana and InfluxDB mount separate directories on the same RWX claim.
+# Stateful workloads mount separate directories on the same RWX claim.
 resources:
   - grafana/deployment.yaml
   - grafana/service.yaml
   - influxdb/deployment.yaml
   - influxdb/service.yaml
   - cloudflared/deployment.yaml
-
-# Give each opted-in workload its own tailnet address, independent of Services.
-patches:
-  - path: tailscale/sidecar.patch.yaml
-    target:
-      group: apps
-      version: v1
-      kind: Deployment
-      labelSelector: pcarumass.org/tailscale=enabled
+  - tailscale/deployment.yaml
 
 configMapGenerator:
   - name: pcar-grafana
     files:
       - grafana/grafana.ini
+  # Map TCP ports on harmony to Kubernetes Service names and ports.
+  - name: pcar-tailscale-serve
+    files:
+      - tailscale/serve.json
 
 labels:
   - pairs:

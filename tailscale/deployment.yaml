@@ -1,10 +1,29 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: tailscale-sidecar
+  name: pcar-tailscale
 spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pcar-tailscale
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pcar-tailscale
     spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: prepare-tailscale-state
           image: busybox:1.37.0
@@ -13,16 +32,11 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-          env:
-            - name: TS_HOSTNAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.labels['app.kubernetes.io/name']
           command: ["/bin/sh", "-ec"]
           args:
             - |
               umask 077
-              mkdir -p "/pvc/tailscale/${TS_HOSTNAME:?missing app.kubernetes.io/name label}"
+              mkdir -p /pvc/tailscale/harmony
           volumeMounts:
             - name: tailscale-state
               mountPath: /pvc
@@ -41,33 +55,49 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
-            # Userspace mode forwards incoming TCP and UDP to the same port
-            # on pod loopback. No TUN device, host networking or port list.
             - name: TS_USERSPACE
               value: "true"
             - name: TS_HOSTNAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.labels['app.kubernetes.io/name']
+              value: harmony
+            - name: TS_SERVE_CONFIG
+              value: /etc/tailscale/serve.json
             - name: TS_AUTHKEY
               value: file:/var/run/secrets/tailscale/authkey
             - name: TS_AUTH_ONCE
               value: "true"
             - name: TS_ACCEPT_DNS
               value: "false"
-            # Keep each device's keys on the PVC, without Kubernetes API access.
+            # Keep the device identity on the PVC, without Kubernetes API access.
             - name: TS_KUBE_SECRET
               value: ""
             - name: TS_STATE_DIR
               value: /var/lib/tailscale
             - name: TS_SOCKET
               value: /var/run/tailscale/tailscaled.sock
+            # Bind probes to the pod IP, outside userspace loopback forwarding.
+            - name: POD_IPS
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: TS_LOCAL_ADDR_PORT
+              value: "$(POD_IPS):9002"
+            - name: TS_ENABLE_HEALTH_CHECK
+              value: "true"
             - name: HOME
               value: /tmp
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 9002
+            periodSeconds: 10
+            timeoutSeconds: 3
           volumeMounts:
             - name: tailscale-state
               mountPath: /var/lib/tailscale
-              subPathExpr: tailscale/$(TS_HOSTNAME)
+              subPath: tailscale/harmony
+            - name: tailscale-serve
+              mountPath: /etc/tailscale
+              readOnly: true
             - name: tailscale-auth
               mountPath: /var/run/secrets/tailscale
               readOnly: true
@@ -85,6 +115,9 @@ spec:
         - name: tailscale-state
           persistentVolumeClaim:
             claimName: pcar-pvc
+        - name: tailscale-serve
+          configMap:
+            name: pcar-tailscale-serve
         - name: tailscale-auth
           secret:
             secretName: pcar-tailscale

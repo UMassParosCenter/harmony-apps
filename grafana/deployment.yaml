@@ -2,8 +2,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: pcar-grafana
-  labels:
-    pcarumass.org/tailscale: enabled
 spec:
   replicas: 1
   strategy:
@@ -13,8 +11,6 @@ spec:
       app.kubernetes.io/name: pcar-grafana
   template:
     metadata:
-      annotations:
-        kubectl.kubernetes.io/default-container: grafana
       labels:
         app.kubernetes.io/name: pcar-grafana
     spec:

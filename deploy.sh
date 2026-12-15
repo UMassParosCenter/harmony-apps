@@ -103,4 +103,5 @@ pcar apply -k .
 pcar rollout status deployment/pcar-influxdb --timeout=10m
 pcar rollout status deployment/pcar-grafana --timeout=10m
 pcar rollout status deployment/pcar-cloudflared --timeout=5m
+pcar rollout status deployment/pcar-tailscale --timeout=5m
 pcar get pods,svc -l app.kubernetes.io/part-of=pcar
