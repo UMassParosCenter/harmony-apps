@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: pcar-webportal
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: pcar-webportal
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

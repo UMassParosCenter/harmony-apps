@@ -8,6 +8,8 @@ resources:
   - grafana/service.yaml
   - influxdb/deployment.yaml
   - influxdb/service.yaml
+  - webportal/deployment.yaml
+  - webportal/service.yaml
   - cloudflared/deployment.yaml
   - tailscale/deployment.yaml
 
@@ -15,6 +17,9 @@ configMapGenerator:
   - name: pcar-grafana
     files:
       - grafana/grafana.ini
+  - name: pcar-webportal
+    files:
+      - webportal/apache.conf
   # Map TCP ports on harmony to Kubernetes Service names and ports.
   - name: pcar-tailscale-serve
     files:

@@ -1,0 +1,122 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pcar-webportal
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pcar-webportal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pcar-webportal
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: fetch-portal
+          image: php:8.5.13-apache-trixie
+          env:
+            # Git tag, commit SHA, or "latest" for the tip of main.
+            - name: PORTAL_REF
+              value: "0.1.0"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          workingDir: /portal
+          command: ["/bin/bash", "-ec"]
+          args:
+            - |
+              if [[ "$PORTAL_REF" == latest ]]; then
+                ref=refs/heads/main
+              elif [[ "$PORTAL_REF" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+                ref=$PORTAL_REF
+              else
+                ref=refs/tags/$PORTAL_REF
+              fi
+              echo "Fetching UMassParosCenter/pcarWebPortal at $ref"
+              curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+                -o portal.tar.gz "https://codeload.github.com/UMassParosCenter/pcarWebPortal/tar.gz/$ref"
+              # An init container retry can find a partially extracted tree.
+              rm -rf site
+              mkdir site
+              tar -xzf portal.tar.gz --strip-components=1 -C site
+              rm portal.tar.gz
+              php -l site/webroot/index.php
+          volumeMounts:
+            - name: portal
+              mountPath: /portal
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      containers:
+        - name: apache
+          image: php:8.5.13-apache-trixie
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: PHPRC
+              value: /usr/local/etc/php/php.ini-production
+            - name: APACHE_RUN_DIR
+              value: /tmp/apache2
+            - name: APACHE_PID_FILE
+              value: /tmp/apache2/apache2.pid
+            - name: APACHE_LOCK_DIR
+              value: /tmp/apache2
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: portal
+              mountPath: /var/www/portal
+              subPath: site
+              readOnly: true
+            - name: apache-config
+              mountPath: /etc/apache2/ports.conf
+              subPath: apache.conf
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            timeoutSeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: portal
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: apache-config
+          configMap:
+            name: pcar-webportal
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

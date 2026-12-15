@@ -99,9 +99,20 @@ if [ -n "$old_pods" ]; then
     exit 1
 fi
 
+portal_generation=$(pcar get deployment/pcar-webportal --ignore-not-found -o jsonpath='{.metadata.generation}')
 pcar apply -k .
+
+# An unchanged "latest" template needs a new pod to fetch the current main.
+# A new or changed Deployment already starts its own rollout.
+portal_state=$(pcar get deployment/pcar-webportal \
+    -o jsonpath='{.metadata.generation}:{.spec.template.spec.initContainers[*].env[?(@.name=="PORTAL_REF")].value}')
+if [ "$portal_state" = "$portal_generation:latest" ]; then
+    pcar rollout restart deployment/pcar-webportal
+fi
+
 pcar rollout status deployment/pcar-influxdb --timeout=10m
 pcar rollout status deployment/pcar-grafana --timeout=10m
+pcar rollout status deployment/pcar-webportal --timeout=5m
 pcar rollout status deployment/pcar-cloudflared --timeout=5m
 pcar rollout status deployment/pcar-tailscale --timeout=5m
 pcar get pods,svc -l app.kubernetes.io/part-of=pcar
