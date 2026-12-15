@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tailscale-sidecar
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: prepare-tailscale-state
+          image: busybox:1.37.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: TS_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['app.kubernetes.io/name']
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              umask 077
+              mkdir -p "/pvc/tailscale/${TS_HOSTNAME:?missing app.kubernetes.io/name label}"
+          volumeMounts:
+            - name: tailscale-state
+              mountPath: /pvc
+          resources:
+            requests:
+              cpu: 10m
+              memory: 8Mi
+            limits:
+              memory: 32Mi
+      containers:
+        - name: tailscale
+          image: tailscale/tailscale:v1.106.5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            # Userspace mode forwards incoming TCP and UDP to the same port
+            # on pod loopback. No TUN device, host networking or port list.
+            - name: TS_USERSPACE
+              value: "true"
+            - name: TS_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['app.kubernetes.io/name']
+            - name: TS_AUTHKEY
+              value: file:/var/run/secrets/tailscale/authkey
+            - name: TS_AUTH_ONCE
+              value: "true"
+            - name: TS_ACCEPT_DNS
+              value: "false"
+            # Keep each device's keys on the PVC, without Kubernetes API access.
+            - name: TS_KUBE_SECRET
+              value: ""
+            - name: TS_STATE_DIR
+              value: /var/lib/tailscale
+            - name: TS_SOCKET
+              value: /var/run/tailscale/tailscaled.sock
+            - name: HOME
+              value: /tmp
+          volumeMounts:
+            - name: tailscale-state
+              mountPath: /var/lib/tailscale
+              subPathExpr: tailscale/$(TS_HOSTNAME)
+            - name: tailscale-auth
+              mountPath: /var/run/secrets/tailscale
+              readOnly: true
+            - name: tailscale-run
+              mountPath: /var/run/tailscale
+            - name: tailscale-tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: tailscale-state
+          persistentVolumeClaim:
+            claimName: pcar-pvc
+        - name: tailscale-auth
+          secret:
+            secretName: pcar-tailscale
+            defaultMode: 0440
+            items:
+              - key: authkey
+                path: authkey
+        - name: tailscale-run
+          emptyDir:
+            sizeLimit: 8Mi
+        - name: tailscale-tmp
+          emptyDir:
+            sizeLimit: 32Mi

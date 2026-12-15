@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: pcar-influxdb
+  labels:
+    pcarumass.org/tailscale: enabled
 spec:
   replicas: 1
   strategy:
@@ -11,6 +13,8 @@ spec:
       app.kubernetes.io/name: pcar-influxdb
   template:
     metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: influxdb
       labels:
         app.kubernetes.io/name: pcar-influxdb
     spec:

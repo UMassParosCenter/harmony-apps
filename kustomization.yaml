@@ -10,6 +10,15 @@ resources:
   - influxdb/service.yaml
   - cloudflared/deployment.yaml
 
+# Give each opted-in workload its own tailnet address, independent of Services.
+patches:
+  - path: tailscale/sidecar.patch.yaml
+    target:
+      group: apps
+      version: v1
+      kind: Deployment
+      labelSelector: pcarumass.org/tailscale=enabled
+
 configMapGenerator:
   - name: pcar-grafana
     files:

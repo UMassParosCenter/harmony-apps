@@ -1,5 +1,5 @@
 #!/bin/sh
-# First install: set token= in secrets/cloudflared.env, then run
+# First install: fill in secrets/cloudflared.env and secrets/tailscale.env, then run
 #   sh deploy.sh secrets
 #   sh deploy.sh
 # Existing shared pod: use `sh deploy.sh migrate` once before normal updates.
@@ -11,8 +11,8 @@ usage() {
     echo "  deploy   Install or update workloads in pcar and wait for readiness (default)."
     echo "  migrate  Replace the old pcar-monitoring Deployment with separate pods."
     echo "           Requires RWX storage; briefly stops Grafana and InfluxDB."
-    echo "  secrets  Apply secrets/cloudflared.env and optional secrets/grafana.env."
-    echo "           Reload existing deployments whose credentials changed."
+    echo "  secrets  Apply Cloudflare, Tailscale and optional Grafana credentials."
+    echo "           Tailscale uses its persisted identity after enrollment."
 }
 
 if [ "$#" -gt 1 ]; then
@@ -56,6 +56,7 @@ reload_if_changed() {
 
 if [ "$action" = secrets ]; then
     require_setting secrets/cloudflared.env token
+    require_setting secrets/tailscale.env authkey
     if [ -f secrets/grafana.env ]; then
         require_setting secrets/grafana.env grafana-secret-key
     fi
@@ -76,6 +77,11 @@ fi
 
 # Validate the replacement before interrupting the running databases.
 pcar apply --dry-run=server -k .
+tailscale_secret=$(secret_version pcar-tailscale)
+if [ -z "$tailscale_secret" ]; then
+    echo "Missing pcar-tailscale. Configure secrets/tailscale.env and run: sh deploy.sh secrets" >&2
+    exit 1
+fi
 legacy=$(pcar get deployment/pcar-monitoring --ignore-not-found -o name)
 if [ -n "$legacy" ]; then
     if [ "$action" != migrate ]; then
